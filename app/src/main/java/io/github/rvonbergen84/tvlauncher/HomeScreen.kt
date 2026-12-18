@@ -54,6 +54,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.FocusRequester
@@ -101,10 +102,14 @@ private const val TOP = 48
 private const val GRID_COLUMNS = 6
 /** Room under each tile for the selected tile's name; the layout sums rely on it. */
 private val LabelSpace = 30.dp
-private val TileShape = RoundedCornerShape(8.dp)
+private val TileRadius = 10.dp
+private val TileShape = RoundedCornerShape(TileRadius)
+/** The banner sits this far inside its glass frame; its corner is the frame's minus this. */
+private val TileInset = 4.dp
+private val InnerShape = RoundedCornerShape(TileRadius - TileInset - 0.75.dp)
 private val TextShadow = Shadow(Color(0x59281850), Offset(0f, 1f), 14f)
 private val TileFill = Color(0xFF2A2238)
-private val GlassFill = Color(0x6B2A1E46)
+private val ConsoleTint = Color(0x61342060)
 
 /** Small labels: Geist Mono, uppercase, widely spaced. */
 private fun monoStyle(size: Float, color: Color) =
@@ -204,6 +209,10 @@ fun HomeContent(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+      CompositionLocalProvider(
+          LocalBackdrop provides frame?.blurred,
+          LocalScreenPx provides androidx.compose.ui.unit.IntSize(constraints.maxWidth, constraints.maxHeight),
+      ) {
         val topGap = 18.dp
         val rowGap = 14.dp
         val content = maxWidth - (SIDE * 2).dp
@@ -311,6 +320,7 @@ fun HomeContent(
             downTo = topFocus.getOrNull(lastTop) ?: firstFavorite,
             onOpenSetup = onOpenSetup,
         )
+      }
     }
 }
 
@@ -528,15 +538,19 @@ private fun TopOverlay(
                     if (android.text.format.DateFormat.is24HourFormat(context)) "H:mm" else "h:mm",
                     java.util.Locale.getDefault(),
                 ).format(now),
-                style = soft.copy(fontFamily = Geist, fontWeight = FontWeight.ExtraLight, fontSize = 66.sp, letterSpacing = (-2.2).sp, lineHeight = 66.sp),
+                style = soft.copy(fontFamily = Geist, fontWeight = FontWeight.Light, fontSize = 78.sp, letterSpacing = (-3).sp, lineHeight = 74.sp),
                 color = Ivory,
             )
             val w = weather
             when {
                 place == null -> Text("SET YOUR CITY IN SETTINGS", style = monoStyle(9f, Ivory.copy(alpha = 0.85f)).merge(soft))
-                w != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    WeatherIcon(w.code, w.isDay, Modifier.size(15.dp), Ivory.copy(alpha = 0.9f))
-                    Text("${w.temperature}°", style = monoStyle(12f, Ivory.copy(alpha = 0.9f)).merge(soft))
+                w != null -> Row(
+                    Modifier.glass(radius = 999.dp, sheen = false).padding(start = 12.dp, end = 16.dp, top = 7.dp, bottom = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    WeatherIcon(w.code, w.isDay, Modifier.size(22.dp), Ivory)
+                    Text("${w.temperature}°", style = monoStyle(18f, Ivory))
                 }
             }
             if (!serviceOn) {
@@ -552,11 +566,11 @@ private fun TopOverlay(
             onClick = onOpenSetup,
             colors = IconButtonDefaults.colors(
                 containerColor = Color.Transparent,
-                contentColor = Ivory.copy(alpha = 0.85f),
-                focusedContainerColor = Ivory.copy(alpha = 0.16f),
+                contentColor = Ivory,
+                focusedContainerColor = Ivory.copy(alpha = 0.22f),
                 focusedContentColor = Ivory,
             ),
-            modifier = Modifier.focusProperties {
+            modifier = Modifier.glass(radius = 999.dp, sheen = false).focusProperties {
                 canFocus = !hidden
                 down = downTo
             },
@@ -586,76 +600,72 @@ private fun TileCard(tile: Tile, width: Dp, modifier: Modifier, onLongClick: () 
             onLongClick = onLongClick,
             shape = CardDefaults.shape(TileShape),
             scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 0.98f),
-            border = CardDefaults.border(
-                border = Border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.18f)), shape = TileShape),
-                focusedBorder = Border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.3f)), shape = TileShape),
-            ),
-            colors = CardDefaults.colors(
-                containerColor = if (tile.isInput) GlassFill else TileFill,
-                focusedContainerColor = if (tile.isInput) GlassFill else TileFill,
-            ),
+            border = CardDefaults.border(border = Border.None, focusedBorder = Border.None),
+            colors = CardDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
             modifier = modifier
                 .width(width)
                 .height(width * 9f / 16f)
                 // No lift: moving the selected tile shifts where the TV thinks its
                 // neighbours are, and Down then lands beside it instead of below.
-                // Focus: a thin ivory ring just outside the tile, no zoom, no glow.
-                .drawBehind {
-                    if (lift > 0f) {
-                        val gap = 3.dp.toPx()
-                        drawRoundRect(
-                            color = Ivory.copy(alpha = lift),
-                            topLeft = Offset(-gap, -gap),
-                            size = androidx.compose.ui.geometry.Size(size.width + gap * 2, size.height + gap * 2),
-                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx() + gap),
-                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()),
-                        )
-                    }
-                }
+                // Focus: a soft warm glow around the tile and a brighter edge.
+                .glow({ lift }, TileRadius)
                 .onFocusChanged { focused = it.isFocused },
         ) {
-            val bitmap = tile.image
-            when {
-                bitmap != null && tile.hasBanner -> Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = tile.label,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-                // Inputs: the port small at the top, the name (e.g. "Xbox") below.
-                tile.isInput -> Column(
-                    Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp, vertical = 10.dp)
-                        .semantics { contentDescription = tile.label },
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text((tile.detail ?: "Input").uppercase(), style = monoStyle(7f, Ivory.copy(alpha = 0.8f)), maxLines = 1)
-                    Text(
-                        tile.label,
-                        style = TextStyle(fontFamily = Geist, fontWeight = FontWeight.Light, fontSize = 16.sp, letterSpacing = (-0.15).sp),
-                        color = Ivory,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+            Box(
+                Modifier.fillMaxSize().glass(
+                    radius = TileRadius,
+                    tint = if (tile.isInput) ConsoleTint else Color.White.copy(alpha = 0.10f),
+                    edge = if (focused) Ivory.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.28f),
+                ),
+            ) {
+                val bitmap = tile.image
+                when {
+                    bitmap != null && tile.hasBanner -> Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = tile.label,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize().padding(TileInset).clip(InnerShape),
                     )
-                }
-                else -> Column(
-                    Modifier.fillMaxSize().semantics { contentDescription = tile.label },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    if (bitmap != null) {
-                        Image(bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.size(width / 4))
-                        Spacer(Modifier.height(6.dp))
+                    // Inputs: the port small at the top, the name (e.g. "Xbox") below.
+                    tile.isInput -> Column(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .semantics { contentDescription = tile.label },
+                        verticalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text((tile.detail ?: "Input").uppercase(), style = monoStyle(7f, Ivory.copy(alpha = 0.85f)), maxLines = 1)
+                        Text(
+                            tile.label,
+                            style = TextStyle(fontFamily = Geist, fontWeight = FontWeight.Light, fontSize = 16.sp, letterSpacing = (-0.15).sp),
+                            color = Ivory,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
-                    Text(
-                        tile.label,
-                        style = TextStyle(fontFamily = Geist, fontWeight = FontWeight.Light, fontSize = 12.sp),
-                        color = Ivory,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
+                    else -> Column(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(TileInset)
+                            .clip(InnerShape)
+                            .background(TileFill)
+                            .semantics { contentDescription = tile.label },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        if (bitmap != null) {
+                            Image(bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.size(width / 4))
+                            Spacer(Modifier.height(6.dp))
+                        }
+                        Text(
+                            tile.label,
+                            style = TextStyle(fontFamily = Geist, fontWeight = FontWeight.Light, fontSize = 12.sp),
+                            color = Ivory,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                        )
+                    }
                 }
             }
         }

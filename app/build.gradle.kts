@@ -12,8 +12,8 @@ android {
         applicationId = "io.github.rvonbergen84.tvlauncher"
         minSdk = 24
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.13.0"
+        versionCode = 14
+        versionName = "0.14.0"
     }
 
     // One shared signing key, kept in the repo, so a build from any machine
