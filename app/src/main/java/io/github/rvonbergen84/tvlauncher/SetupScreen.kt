@@ -113,15 +113,6 @@ fun SetupScreen(resumeTick: Int, onClose: () -> Unit) {
                     Prefs.setPhotoSeconds(context, photoSeconds)
                 }) { Text("Change every: ${describeSeconds(photoSeconds)}") }
             }
-            item {
-                Button(onClick = {
-                    scope.launch {
-                        val n = withContext(Dispatchers.IO) { Photos.load(context, forceRefresh = true).size }
-                        toast(context, if (n > 0) "Loaded $n new pictures. They'll show on the home screen." else "Couldn't get new pictures. See the log.")
-                    }
-                }) { Text("Get new pictures now") }
-            }
-
             item { Heading("Apps") }
             item {
                 Button(onClick = {

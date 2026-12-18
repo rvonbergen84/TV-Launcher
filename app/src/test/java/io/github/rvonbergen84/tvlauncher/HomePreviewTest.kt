@@ -70,6 +70,13 @@ class HomePreviewTest {
     }
 
     @Test
+    fun homeAurora() {
+        render(background = "aurora-01.jpg")
+        focus("Netflix")
+        capture("home-aurora")
+    }
+
+    @Test
     fun upFromTopRowReachesSettings() {
         render()
         focus("Netflix")
@@ -120,9 +127,10 @@ class HomePreviewTest {
     fun extraAppsGoInMore() {
         render(extraApps = true)
         focus("Netflix")
-        compose.onNodeWithText("More").assertIsNotDisplayed()
+        compose.onNodeWithText("MORE").assertIsNotDisplayed()
         capture("home-with-more")
         press(Key.DirectionDown)
+        compose.onNodeWithContentDescription("Hulu").assertIsFocused()
         press(Key.DirectionDown)
         compose.onNodeWithContentDescription("Spotify").assertIsFocused()
         compose.runOnIdle { assertTrue("More should scroll up", listState.firstVisibleItemIndex > 0) }
@@ -161,7 +169,7 @@ class HomePreviewTest {
 
     private fun capture(name: String) = compose.onRoot().captureRoboImage("build/previews/$name.png")
 
-    private fun render(extraApps: Boolean = false) {
+    private fun render(extraApps: Boolean = false, background: String = "day-01-lake-dawn.jpg") {
         val tiles = sampleTiles(extraApps)
         val layout = Catalog.Layout(
             top = tiles.take(5),
@@ -170,9 +178,9 @@ class HomePreviewTest {
             hidden = emptyList(),
         )
         listState = LazyListState()
-        val photo = javaClass.getResourceAsStream("/preview/landscape.jpg")!!.use { BitmapFactory.decodeStream(it) }
-        val image = photo.asImageBitmap()
-        val frame = Frame(image, Photos.Photo("", "Sunset over the range", "Sample image"), softBlur(image))
+        val assets = RuntimeEnvironment.getApplication().assets
+        val image = assets.open("backgrounds/$background").use { BitmapFactory.decodeStream(it) }.asImageBitmap()
+        val frame = Frame(image, Photos.Photo("asset:backgrounds/$background", background), softBlur(image))
         val now = Calendar.getInstance().apply { set(2026, 10, 6, 19, 42) }.time
 
         compose.mainClock.autoAdvance = false
@@ -208,8 +216,8 @@ class HomePreviewTest {
             Tile("sample.${label.lowercase().replace(Regex("[^a-z]"), "")}", label, banner(label, color.toInt()), true)
         }
         val consoles = listOf(
-            Tile("input:hdmi4", "Xbox", inputId = "hdmi4", detail = "HDMI 4", colorIndex = TileColors.defaultFor("Xbox")),
-            Tile("input:hdmi1", "Switch", inputId = "hdmi1", detail = "HDMI 1", colorIndex = TileColors.defaultFor("Switch")),
+            Tile("input:hdmi4", "Xbox", inputId = "hdmi4", detail = "HDMI 4"),
+            Tile("input:hdmi1", "Switch", inputId = "hdmi1", detail = "HDMI 1"),
         )
         // Default order puts the 9 apps first, then the consoles; extras land in "More".
         return appTiles.take(9) + consoles + appTiles.drop(9)

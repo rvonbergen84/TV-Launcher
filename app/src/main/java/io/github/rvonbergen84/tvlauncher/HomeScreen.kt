@@ -1,7 +1,7 @@
 package io.github.rvonbergen84.tvlauncher
 
 import android.content.Context
-import android.graphics.drawable.BitmapDrawable
+import android.graphics.BitmapFactory
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -38,7 +38,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.CompositionLocalProvider
@@ -89,10 +89,6 @@ import androidx.tv.material3.IconButtonDefaults
 import androidx.tv.material3.Card
 import androidx.tv.material3.CardDefaults
 import androidx.tv.material3.Text
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
-import coil.size.Precision
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -100,10 +96,19 @@ import kotlinx.coroutines.withContext
 import java.util.Date
 import kotlin.random.Random
 
-private const val SIDE = 56
+private const val SIDE = 66
+private const val TOP = 48
 private const val GRID_COLUMNS = 6
-private val TileShape = RoundedCornerShape(10.dp)
-private val TextShadow = Shadow(Color.Black.copy(alpha = 0.7f), Offset(0f, 2f), 10f)
+/** Room under each tile for the selected tile's name; the layout sums rely on it. */
+private val LabelSpace = 30.dp
+private val TileShape = RoundedCornerShape(8.dp)
+private val TextShadow = Shadow(Color(0x59281850), Offset(0f, 1f), 14f)
+private val TileFill = Color(0xFF2A2238)
+private val GlassFill = Color(0x6B2A1E46)
+
+/** Small labels: Geist Mono, uppercase, widely spaced. */
+private fun monoStyle(size: Float, color: Color) =
+    TextStyle(fontFamily = GeistMono, fontSize = size.sp, letterSpacing = (size * 0.22f).sp, color = color)
 
 /** Survives leaving and re-entering the home screen, so weather shows instantly. */
 private object WeatherMemory {
@@ -122,7 +127,7 @@ fun HomeScreen(resumeTick: Int, homeTick: Int, onOpenSetup: () -> Unit) {
     var serviceOn by remember { mutableStateOf(true) }
     var menuFor by remember { mutableStateOf<Tile?>(null) }
     var renaming by remember { mutableStateOf<Tile?>(null) }
-    var photos by remember { mutableStateOf(Photos.cachedOnly(context)) }
+    val photos = remember { Photos.load(context) }
     val frame = rememberPhotoFrame(photos)
     val place = remember { Prefs.place(context) }
     val weather = rememberWeather(place)
@@ -135,12 +140,6 @@ fun HomeScreen(resumeTick: Int, homeTick: Int, onOpenSetup: () -> Unit) {
         val loaded = withContext(Dispatchers.IO) { Catalog.loadApps(context) to Catalog.loadInputs(context) }
         apps = loaded.first
         inputs = loaded.second
-    }
-    LaunchedEffect(Unit) {
-        while (true) {
-            photos = withContext(Dispatchers.IO) { Photos.load(context) }.ifEmpty { photos }
-            delay(6L * 60 * 60 * 1000) // Photos.load only hits the network once a day
-        }
     }
     LaunchedEffect(homeTick) {
         if (homeTick > 0) {
@@ -171,7 +170,6 @@ fun HomeScreen(resumeTick: Int, homeTick: Int, onOpenSetup: () -> Unit) {
                 menuFor = null
                 renaming = tile
             },
-            onRecolor = { editTick++ },
             onDone = { changed ->
                 menuFor = null
                 if (changed) editTick++
@@ -206,17 +204,17 @@ fun HomeContent(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val topGap = 24.dp
-        val rowGap = 20.dp
+        val topGap = 18.dp
+        val rowGap = 14.dp
         val content = maxWidth - (SIDE * 2).dp
         val topWidth = (content - topGap * (Prefs.FAVORITE_SLOTS - 1)) / Prefs.FAVORITE_SLOTS
         val smallWidth = (content - rowGap * (GRID_COLUMNS - 1)) / GRID_COLUMNS
         // Room under each row for the name of the selected tile.
-        val labelSpace = 30.dp
+        val labelSpace = LabelSpace
+        val bottomMargin = 12.dp
         val rowsHeight = topWidth * 9f / 16f + labelSpace +
-            (if (layout.second.isNotEmpty()) smallWidth * 9f / 16f + labelSpace else 0.dp)
-        // The rows end at the bottom edge (the space under the second row doubles as
-        // the margin), so the "More" area starts fully off screen.
+            (if (layout.second.isNotEmpty()) smallWidth * 9f / 16f + labelSpace else 0.dp) + bottomMargin
+        // The rows end at the bottom edge, so the "More" area starts fully off screen.
         val heroHeight = maxHeight - rowsHeight
 
         // Both main rows sit on the photo with nothing scrolling. Only the "More" area,
@@ -267,15 +265,7 @@ fun HomeContent(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item(key = "hero") {
-                    Box(Modifier.fillMaxWidth().height(heroHeight)) {
-                        frame?.let {
-                            Caption(
-                                it.photo,
-                                Modifier.align(Alignment.BottomEnd).padding(bottom = 14.dp)
-                                    .graphicsLayer { alpha = 1f - moreAmount.value },
-                            )
-                        }
-                    }
+                    Spacer(Modifier.fillMaxWidth().height(heroHeight))
                 }
                 item(key = "rows") {
                     Column(onRowsFocus) {
@@ -299,6 +289,7 @@ fun HomeContent(
                                 }
                             }
                         }
+                        Spacer(Modifier.height(bottomMargin))
                     }
                 }
                 if (layout.more.isNotEmpty()) {
@@ -417,8 +408,6 @@ private fun rememberPhotoFrame(photos: List<Photos.Photo>): Frame? {
             // Blur it now, in the background, so moving into the grid doesn't stall.
             val blurred = withContext(Dispatchers.Default) { softBlur(bitmap) }
             frame = Frame(bitmap, photo, blurred)
-            // Fetch the next one now so the switch is instant.
-            prefetch(context, photos[index % photos.size].url)
             delay(Prefs.photoSeconds(context) * 1000L)
         }
         Prefs.log(context, "Photos: none of the images would load")
@@ -448,18 +437,14 @@ private fun Backdrop(frame: Frame?, gridAmount: State<Float>) {
                 )
             }
         }
-        // Keeps the clock readable on bright photos.
-        Box(
-            Modifier.fillMaxWidth().height(200.dp).background(
-                Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent)),
-            ),
-        )
-        // Keeps the app row readable.
+        // Keeps the clock readable on bright skies, and the rows on bright ground.
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
+                    0f to Color(0x6B241846),
+                    0.3f to Color.Transparent,
                     0.5f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = 0.7f),
+                    1f to Color(0x9E1E1438),
                 ),
             ),
         )
@@ -467,46 +452,10 @@ private fun Backdrop(frame: Frame?, gridAmount: State<Float>) {
     }
 }
 
-private fun photoRequest(context: Context, url: String): ImageRequest {
-    val m = context.resources.displayMetrics
-    // Decode at the screen's full size, exactly, so nothing gets scaled down first.
-    return ImageRequest.Builder(context).data(url)
-        .size(maxOf(m.widthPixels, m.heightPixels), minOf(m.widthPixels, m.heightPixels))
-        .precision(Precision.EXACT)
-        .allowHardware(false)
-        .build()
-}
-
-private suspend fun loadBitmap(context: Context, url: String): ImageBitmap? {
-    if (AbstractArt.isAbstract(url)) {
-        // Drawn at half the screen size: it's all soft shapes, so it scales up cleanly.
-        val m = context.resources.displayMetrics
-        val w = maxOf(m.widthPixels, m.heightPixels) / 2
-        val h = minOf(m.widthPixels, m.heightPixels) / 2
-        return withContext(Dispatchers.Default) { runCatching { AbstractArt.render(url, w, h).asImageBitmap() }.getOrNull() }
-    }
-    val result = context.imageLoader.execute(photoRequest(context, url))
-    return ((result as? SuccessResult)?.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
-}
-
-private fun prefetch(context: Context, url: String) {
-    if (AbstractArt.isAbstract(url)) return // nothing to download
-    context.imageLoader.enqueue(photoRequest(context, url))
-}
-
-@Composable
-private fun Caption(photo: Photos.Photo, modifier: Modifier) {
-    val text = listOf(photo.title, photo.credit).filter { it.isNotBlank() }.joinToString("  ·  ")
-    Text(
-        text,
-        fontSize = 12.sp,
-        color = Color.White.copy(alpha = 0.75f),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        style = TextStyle(shadow = TextShadow),
-        textAlign = TextAlign.End,
-        modifier = modifier.width(420.dp),
-    )
+private suspend fun loadBitmap(context: Context, url: String): ImageBitmap? = withContext(Dispatchers.IO) {
+    runCatching {
+        context.assets.open(url.removePrefix(Photos.ASSET_PREFIX)).use { BitmapFactory.decodeStream(it) }.asImageBitmap()
+    }.getOrNull()
 }
 
 // ---------- Clock, weather, settings ----------
@@ -564,43 +513,37 @@ private fun TopOverlay(
     onOpenSetup: () -> Unit,
 ) {
     val context = LocalContext.current
-    // Fades out while browsing the app grid, which scrolls up underneath it.
+    val soft = TextStyle(shadow = TextShadow)
+    // Fades out while browsing "More", which scrolls up underneath it.
     Row(
         Modifier.fillMaxWidth()
             .graphicsLayer { alpha = 1f - gridAmount.value }
-            .padding(start = SIDE.dp, end = SIDE.dp, top = 28.dp),
+            .padding(start = SIDE.dp, end = SIDE.dp, top = TOP.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Column {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                android.text.format.DateFormat.getTimeFormat(context).format(now),
-                fontSize = 46.sp,
-                fontWeight = FontWeight.Light,
-                color = Color.White,
-                style = TextStyle(shadow = TextShadow),
+                // "7:42", no AM/PM; 24-hour TVs get "19:42".
+                java.text.SimpleDateFormat(
+                    if (android.text.format.DateFormat.is24HourFormat(context)) "H:mm" else "h:mm",
+                    java.util.Locale.getDefault(),
+                ).format(now),
+                style = soft.copy(fontFamily = Geist, fontWeight = FontWeight.ExtraLight, fontSize = 66.sp, letterSpacing = (-2.2).sp, lineHeight = 66.sp),
+                color = Ivory,
             )
             val w = weather
             when {
-                place == null -> Text(
-                    "Add your city in Settings to see the weather",
-                    fontSize = 14.sp,
-                    color = Muted,
-                    style = TextStyle(shadow = TextShadow),
-                )
-                w != null -> Text(
-                    "${w.icon}  ${w.temperature}°  ${w.description}  ·  ${place.name.substringBefore(',')}",
-                    fontSize = 18.sp,
-                    color = Color.White.copy(alpha = 0.9f),
-                    style = TextStyle(shadow = TextShadow),
-                )
+                place == null -> Text("SET YOUR CITY IN SETTINGS", style = monoStyle(9f, Ivory.copy(alpha = 0.85f)).merge(soft))
+                w != null -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    WeatherIcon(w.code, w.isDay, Modifier.size(15.dp), Ivory.copy(alpha = 0.9f))
+                    Text("${w.temperature}°", style = monoStyle(12f, Ivory.copy(alpha = 0.9f)).merge(soft))
+                }
             }
             if (!serviceOn) {
                 Text(
                     "The Home button isn't connected. Open Settings (the gear) to turn it on.",
+                    style = soft.copy(fontFamily = Geist, fontSize = 12.sp),
                     color = Warning,
-                    fontSize = 14.sp,
-                    style = TextStyle(shadow = TextShadow),
-                    modifier = Modifier.padding(top = 8.dp),
                 )
             }
         }
@@ -608,16 +551,16 @@ private fun TopOverlay(
         IconButton(
             onClick = onOpenSetup,
             colors = IconButtonDefaults.colors(
-                containerColor = Color.Black.copy(alpha = 0.2f),
-                contentColor = Color.White.copy(alpha = 0.85f),
-                focusedContainerColor = Color.White,
-                focusedContentColor = Color.Black,
+                containerColor = Color.Transparent,
+                contentColor = Ivory.copy(alpha = 0.85f),
+                focusedContainerColor = Ivory.copy(alpha = 0.16f),
+                focusedContentColor = Ivory,
             ),
             modifier = Modifier.focusProperties {
                 canFocus = !hidden
                 down = downTo
             },
-        ) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
+        ) { Icon(Icons.Outlined.Settings, contentDescription = "Settings", modifier = Modifier.size(17.dp)) }
     }
 }
 
@@ -625,18 +568,14 @@ private fun TopOverlay(
 
 @Composable
 private fun SectionTitle(text: String) {
-    Text(text, fontSize = 18.sp, color = Muted, modifier = Modifier.padding(top = 20.dp, bottom = 10.dp))
+    Text(text.uppercase(), style = monoStyle(9f, Ivory.copy(alpha = 0.8f)), modifier = Modifier.padding(top = 20.dp, bottom = 12.dp))
 }
-
-@Composable
-private fun tileBorder() = CardDefaults.border(
-    focusedBorder = Border(BorderStroke(2.dp, Color.White), shape = TileShape),
-)
 
 @Composable
 private fun TileCard(tile: Tile, width: Dp, modifier: Modifier, onLongClick: () -> Unit) {
     val context = LocalContext.current
     var focused by remember { mutableStateOf(false) }
+    val lift by animateFloatAsState(if (focused) 1f else 0f, tween(180), label = "lift")
     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(width)) {
         Card(
             onClick = {
@@ -646,11 +585,33 @@ private fun TileCard(tile: Tile, width: Dp, modifier: Modifier, onLongClick: () 
             },
             onLongClick = onLongClick,
             shape = CardDefaults.shape(TileShape),
-            border = tileBorder(),
-            colors = CardDefaults.colors(containerColor = Color(0xFF1E2533)),
+            scale = CardDefaults.scale(focusedScale = 1f, pressedScale = 0.98f),
+            border = CardDefaults.border(
+                border = Border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.18f)), shape = TileShape),
+                focusedBorder = Border(BorderStroke(0.75.dp, Color.White.copy(alpha = 0.3f)), shape = TileShape),
+            ),
+            colors = CardDefaults.colors(
+                containerColor = if (tile.isInput) GlassFill else TileFill,
+                focusedContainerColor = if (tile.isInput) GlassFill else TileFill,
+            ),
             modifier = modifier
                 .width(width)
                 .height(width * 9f / 16f)
+                // No lift: moving the selected tile shifts where the TV thinks its
+                // neighbours are, and Down then lands beside it instead of below.
+                // Focus: a thin ivory ring just outside the tile, no zoom, no glow.
+                .drawBehind {
+                    if (lift > 0f) {
+                        val gap = 3.dp.toPx()
+                        drawRoundRect(
+                            color = Ivory.copy(alpha = lift),
+                            topLeft = Offset(-gap, -gap),
+                            size = androidx.compose.ui.geometry.Size(size.width + gap * 2, size.height + gap * 2),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx() + gap),
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()),
+                        )
+                    }
+                }
                 .onFocusChanged { focused = it.isFocused },
         ) {
             val bitmap = tile.image
@@ -661,31 +622,22 @@ private fun TileCard(tile: Tile, width: Dp, modifier: Modifier, onLongClick: () 
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                // Inputs: the name big (e.g. "Xbox"), the port small underneath.
+                // Inputs: the port small at the top, the name (e.g. "Xbox") below.
                 tile.isInput -> Column(
                     Modifier
                         .fillMaxSize()
-                        .background(
-                            TileColors.palette[tile.colorIndex.coerceIn(TileColors.palette.indices)].let {
-                                Brush.verticalGradient(listOf(Color(it.top), Color(it.bottom)))
-                            },
-                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp)
                         .semantics { contentDescription = tile.label },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
+                    verticalArrangement = Arrangement.SpaceBetween,
                 ) {
+                    Text((tile.detail ?: "Input").uppercase(), style = monoStyle(7f, Ivory.copy(alpha = 0.8f)), maxLines = 1)
                     Text(
                         tile.label,
-                        fontSize = (width.value / 7f).coerceIn(14f, 22f).sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        style = TextStyle(fontFamily = Geist, fontWeight = FontWeight.Light, fontSize = 16.sp, letterSpacing = (-0.15).sp),
+                        color = Ivory,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 8.dp),
                     )
-                    tile.detail?.let {
-                        Text(it, fontSize = 11.sp, color = Color.White.copy(alpha = 0.7f), maxLines = 1)
-                    }
                 }
                 else -> Column(
                     Modifier.fillMaxSize().semantics { contentDescription = tile.label },
@@ -698,8 +650,8 @@ private fun TileCard(tile: Tile, width: Dp, modifier: Modifier, onLongClick: () 
                     }
                     Text(
                         tile.label,
-                        fontSize = 13.sp,
-                        color = Color.White,
+                        style = TextStyle(fontFamily = Geist, fontWeight = FontWeight.Light, fontSize = 12.sp),
+                        color = Ivory,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(horizontal = 8.dp),
@@ -708,15 +660,15 @@ private fun TileCard(tile: Tile, width: Dp, modifier: Modifier, onLongClick: () 
             }
         }
         // Name under the selected tile only, so the screen stays clean.
-        Text(
-            tile.label,
-            fontSize = 13.sp,
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            style = TextStyle(shadow = TextShadow),
-            modifier = Modifier.padding(top = 8.dp).alpha(if (focused) 1f else 0f),
-        )
+        Box(Modifier.height(LabelSpace).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Text(
+                tile.label.uppercase(),
+                style = monoStyle(8f, Ivory).merge(TextStyle(shadow = TextShadow)),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp).alpha(lift),
+            )
+        }
     }
 }
 
@@ -732,7 +684,6 @@ internal fun TileMenu(
     order: List<String>,
     hiddenKeys: List<String>,
     onRename: () -> Unit,
-    onRecolor: () -> Unit = {},
     onDone: (changed: Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -741,7 +692,6 @@ internal fun TileMenu(
     val endOfSecond = top + Prefs.SECOND_ROW_SLOTS
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
-    var colorIndex by remember { mutableIntStateOf(tile.colorIndex.coerceIn(TileColors.palette.indices)) }
 
     fun moveTo(target: Int) {
         val list = order.toMutableList()
@@ -761,14 +711,7 @@ internal fun TileMenu(
             else -> add("Move to top row" to { moveTo(top - 1) })
         }
         if (index >= endOfSecond) add("Move to second row" to { moveTo(endOfSecond - 1) })
-        if (tile.isInput) {
-            add("Rename" to onRename)
-            add("Color: ${TileColors.palette[colorIndex].name}" to {
-                colorIndex = (colorIndex + 1) % TileColors.palette.size
-                Prefs.setTileColor(context, tile.key, colorIndex)
-                onRecolor()
-            })
-        }
+        if (tile.isInput) add("Rename" to onRename)
         add("Hide" to {
             Prefs.setHidden(context, Prefs.hidden(context) + tile.key)
             toast(context, "${tile.label} hidden. Show it again from Settings.")

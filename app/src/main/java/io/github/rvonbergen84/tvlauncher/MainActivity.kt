@@ -35,7 +35,7 @@ class MainActivity : ComponentActivity() {
             Prefs.log(this, "Screen ${it.widthPixels}x${it.heightPixels}, density ${it.density}")
         }
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            MaterialTheme(colorScheme = darkColorScheme(), typography = geistTypography()) {
                 LauncherScreen(resumeTick.intValue, homeTick.intValue)
             }
         }
