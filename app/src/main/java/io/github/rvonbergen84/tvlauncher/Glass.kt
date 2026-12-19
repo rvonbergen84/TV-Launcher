@@ -12,13 +12,13 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.unit.Dp
@@ -72,23 +72,14 @@ fun Modifier.glass(
 fun Modifier.glow(amount: () -> Float, radius: Dp): Modifier = drawBehind {
     val a = amount()
     if (a <= 0f) return@drawBehind
-    val steps = 14
-    val spread = 22.dp.toPx()
     val r = radius.toPx()
-    for (i in 1..steps) {
-        val t = i / steps.toFloat()
-        val grow = spread * t
-        // Warm white close to the tile, fading to a soft pink further out.
-        val colour = lerp(Color(0xFFFFEEE4), Color(0xFFFFC4DE), t)
-        drawRoundRect(
-            color = colour.copy(alpha = a * 0.16f * (1 - t) * (1 - t)),
-            topLeft = Offset(-grow, -grow),
-            size = Size(size.width + grow * 2, size.height + grow * 2),
-            cornerRadius = CornerRadius(r + grow),
-            style = Stroke(spread / steps * 1.6f),
-        )
+    drawIntoCanvas { canvas ->
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        // Two true blurs that spread only outward: warm white close in, soft pink further out.
+        for ((colour, blur) in listOf(Color(0xFFFFEEE4).copy(alpha = 0.9f * a) to 14.dp, Color(0xFFFFC4DE).copy(alpha = 0.6f * a) to 34.dp)) {
+            paint.color = colour.toArgb()
+            paint.maskFilter = android.graphics.BlurMaskFilter(blur.toPx(), android.graphics.BlurMaskFilter.Blur.OUTER)
+            canvas.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, paint)
+        }
     }
 }
-
-private fun lerp(a: Color, b: Color, t: Float) =
-    Color(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t, a.blue + (b.blue - a.blue) * t, 1f)
